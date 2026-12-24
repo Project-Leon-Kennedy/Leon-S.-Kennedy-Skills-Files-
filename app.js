@@ -4,23 +4,35 @@ const CAMPAIGN_LENGTH = 1825;
 const STORAGE_KEY = "leon-s-kennedy-skill-tree-v1";
 // Tier accents are defined in style.css; change the image placeholder artwork in its .portrait-wrap rules.
 const TIERS = ["rookie", "agent", "dso"];
-const NODE_WIDTH = 190;
-const NODE_HEIGHT = 270;
+const DEFAULT_NODE_WIDTH = 190;
+const DEFAULT_NODE_HEIGHT = 270;
+const MIN_NODE_WIDTH = 110;
+const MAX_NODE_WIDTH = 340;
+const MIN_NODE_HEIGHT = 170;
+const MAX_NODE_HEIGHT = 520;
 const SVG_NS = "http://www.w3.org/2000/svg";
+
 const state = loadState();
 let connectMode = false;
 let selectedNodeId = null;
+let fullscreenTier = null;
 let noticeTimer;
+
 const dayCount = document.querySelector("#day-count");
 const daysLeft = document.querySelector("#days-left");
 const notice = document.querySelector("#notice");
 const connectButton = document.querySelector("#connect-mode");
+const tierSections = new Map(
+  [...document.querySelectorAll(".tier")].map((section) => [section.dataset.tier, section])
+);
 const tierCanvases = new Map(
   [...document.querySelectorAll(".tier-canvas")].map((canvas) => [canvas.dataset.tier, canvas])
 );
+
 function localDateAtMidnight(date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
+
 function updateDayCounter() {
   const [year, month, day] = START_DATE.split("-").map(Number);
   const start = new Date(year, month - 1, day);
@@ -31,16 +43,18 @@ function updateDayCounter() {
   dayCount.textContent = `DAY ${currentDay.toLocaleString("en-US")} / ${CAMPAIGN_LENGTH.toLocaleString("en-US")}`;
   daysLeft.textContent = `${remaining.toLocaleString("en-US")} DAYS LEFT UNTIL LEON S. KENNEDY`;
 }
+
 function loadState() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return { nodes: [], connections: [] };
+    if (!saved) return { nodes: [], connections: [], zoom: { rookie: 1, agent: 1, dso: 1 } };
     return normalizeState(JSON.parse(saved));
   } catch (error) {
     console.error("Could not load the saved skill tree.", error);
-    return { nodes: [], connections: [] };
+    return { nodes: [], connections: [], zoom: { rookie: 1, agent: 1, dso: 1 } };
   }
 }
+
 function normalizeState(value) {
   if (!value || !Array.isArray(value.nodes) || !Array.isArray(value.connections)) {
     throw new Error("The saved data has an invalid structure.");
@@ -57,6 +71,8 @@ function normalizeState(value) {
       tier: raw.tier,
       x: finiteNumber(raw.x, 28),
       y: finiteNumber(raw.y, 26),
+      width: clamp(finiteNumber(raw.width, DEFAULT_NODE_WIDTH), MIN_NODE_WIDTH, MAX_NODE_WIDTH),
+      height: clamp(finiteNumber(raw.height, DEFAULT_NODE_HEIGHT), MIN_NODE_HEIGHT, MAX_NODE_HEIGHT),
       title: safeString(raw.title, 120),
       notes: safeString(raw.notes, 1000),
       image: safeImage(raw.image),
@@ -74,19 +90,34 @@ function normalizeState(value) {
       connections.push({ from: edge.from, to: edge.to });
     }
   }
-  return { nodes, connections };
+  const zoom = { rookie: 1, agent: 1, dso: 1 };
+  if (value.zoom && typeof value.zoom === "object") {
+    for (const tier of TIERS) {
+      const z = Number(value.zoom[tier]);
+      if (Number.isFinite(z)) zoom[tier] = clamp(z, 0.5, 1.6);
+    }
+  }
+  return { nodes, connections, zoom };
 }
+
+function clamp(val, min, max) {
+  return Math.min(max, Math.max(min, val));
+}
+
 function finiteNumber(value, fallback) {
   return Number.isFinite(value) ? Math.max(0, value) : fallback;
 }
+
 function safeString(value, maxLength) {
   return typeof value === "string" ? value.slice(0, maxLength) : "";
 }
+
 function safeImage(value) {
   if (typeof value !== "string" || value.length > 4_000_000) return "";
   if (/^(https?:|data:image\/(?:png|jpeg|gif|webp);base64,)/i.test(value)) return value;
   return "";
 }
+
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -97,36 +128,110 @@ function saveState() {
     return false;
   }
 }
+
 function showNotice(message) {
   notice.textContent = message;
   notice.classList.add("visible");
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => notice.classList.remove("visible"), 2600);
 }
-function render() {
+
+function ensureTierControls() {
   for (const tier of TIERS) {
+    const section = tierSections.get(tier);
+    const heading = section?.querySelector(".tier-heading");
     const canvas = tierCanvases.get(tier);
+    if (!heading || !canvas) continue;
+
+    if (!heading.querySelector(".tier-controls")) {
+      const controls = document.createElement("div");
+      controls.className = "tier-controls";
+
+      const zoomOut = makeButton("-", "tier-mini-btn");
+      zoomOut.title = "Zoom out";
+      zoomOut.addEventListener("click", () => setTierZoom(tier, (state.zoom[tier] || 1) - 0.1));
+
+      const zoomLabel = document.createElement("span");
+      zoomLabel.className = "tier-zoom-label";
+      zoomLabel.style.cssText = "font:700 10px/1 monospace;min-width:38px;text-align:center;";
+
+      const zoomIn = makeButton("+", "tier-mini-btn");
+      zoomIn.title = "Zoom in";
+      zoomIn.addEventListener("click", () => setTierZoom(tier, (state.zoom[tier] || 1) + 0.1));
+
+      const fullBtn = makeButton("Fullscreen", "tier-mini-btn tier-fullscreen-btn");
+      fullBtn.addEventListener("click", () => toggleFullscreen(tier));
+
+      controls.append(zoomOut, zoomLabel, zoomIn, fullBtn);
+      heading.append(controls);
+    }
+
+    if (!canvas.querySelector(".tier-stage")) {
+      const stage = document.createElement("div");
+      stage.className = "tier-stage";
+      const svg = canvas.querySelector(".connections");
+      const empty = canvas.querySelector(".empty-message");
+      if (svg) stage.append(svg);
+      if (empty) stage.append(empty);
+      canvas.append(stage);
+    }
+  }
+}
+
+function setTierZoom(tier, nextZoom) {
+  state.zoom[tier] = Number(clamp(nextZoom, 0.5, 1.6).toFixed(2));
+  saveState();
+  render();
+}
+
+function toggleFullscreen(tier) {
+  fullscreenTier = fullscreenTier === tier ? null : tier;
+  render();
+  if (fullscreenTier) {
+    showNotice("Fullscreen tier active. Tap Exit Fullscreen or press Esc.");
+  }
+}
+
+function render() {
+  ensureTierControls();
+  for (const tier of TIERS) {
+    const section = tierSections.get(tier);
+    const canvas = tierCanvases.get(tier);
+    const stage = canvas.querySelector(".tier-stage");
     const nodes = state.nodes.filter((node) => node.tier === tier);
-    canvas.querySelectorAll(".move-node").forEach((node) => node.remove());
+    const zoom = state.zoom[tier] || 1;
+
+    section.classList.toggle("is-fullscreen", fullscreenTier === tier);
+    section.style.setProperty("--zoom", String(zoom));
+    const fullBtn = section.querySelector(".tier-fullscreen-btn");
+    if (fullBtn) fullBtn.textContent = fullscreenTier === tier ? "Exit" : "Fullscreen";
+    const zoomLabel = section.querySelector(".tier-zoom-label");
+    if (zoomLabel) zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+
+    stage.querySelectorAll(".move-node").forEach((node) => node.remove());
     canvas.classList.toggle("has-nodes", nodes.length > 0);
     canvas.classList.toggle("connect-active", connectMode);
+
     const extent = Math.max(
-      canvas.parentElement.clientWidth,
-      ...nodes.map((node) => node.x + NODE_WIDTH + 35),
+      canvas.parentElement.clientWidth / zoom,
+      ...nodes.map((node) => node.x + (node.width || DEFAULT_NODE_WIDTH) + 45),
       0
     );
     canvas.style.setProperty("--canvas-width", `${extent}px`);
-    renderConnections(tier, canvas);
-    for (const node of nodes) canvas.append(createNodeElement(node));
+    stage.style.width = `${extent}px`;
+
+    renderConnections(tier, stage, nodes);
+    for (const node of nodes) stage.append(createNodeElement(node));
   }
   connectButton.setAttribute("aria-pressed", String(connectMode));
   connectButton.textContent = `Connect Mode: ${connectMode ? "On" : "Off"}`;
   updateConnectHint();
 }
-function renderConnections(tier, canvas) {
-  const svg = canvas.querySelector(".connections");
+
+function renderConnections(tier, stage, nodes) {
+  const svg = stage.querySelector(".connections");
   svg.replaceChildren();
-  svg.setAttribute("viewBox", `0 0 ${canvas.clientWidth} ${canvas.clientHeight}`);
+  svg.setAttribute("viewBox", `0 0 ${stage.clientWidth} ${stage.clientHeight}`);
   const defs = document.createElementNS(SVG_NS, "defs");
   const marker = document.createElementNS(SVG_NS, "marker");
   marker.setAttribute("id", `arrow-${tier}`);
@@ -142,16 +247,23 @@ function renderConnections(tier, canvas) {
   marker.append(tip);
   defs.append(marker);
   svg.append(defs);
+
+  const byId = new Map(nodes.map((n) => [n.id, n]));
   for (const edge of state.connections) {
-    const from = state.nodes.find((node) => node.id === edge.from && node.tier === tier);
-    const to = state.nodes.find((node) => node.id === edge.to && node.tier === tier);
+    const from = byId.get(edge.from);
+    const to = byId.get(edge.to);
     if (!from || !to) continue;
+    const fw = from.width || DEFAULT_NODE_WIDTH;
+    const fh = from.height || DEFAULT_NODE_HEIGHT;
+    const tw = to.width || DEFAULT_NODE_WIDTH;
+    const th = to.height || DEFAULT_NODE_HEIGHT;
+
     const line = document.createElementNS(SVG_NS, "line");
     line.classList.add("connection-line");
-    line.setAttribute("x1", String(from.x + NODE_WIDTH / 2));
-    line.setAttribute("y1", String(from.y + NODE_HEIGHT / 2));
-    line.setAttribute("x2", String(to.x + NODE_WIDTH / 2));
-    line.setAttribute("y2", String(to.y + NODE_HEIGHT / 2));
+    line.setAttribute("x1", String(from.x + fw / 2));
+    line.setAttribute("y1", String(from.y + fh / 2));
+    line.setAttribute("x2", String(to.x + tw / 2));
+    line.setAttribute("y2", String(to.y + th / 2));
     line.setAttribute("marker-end", `url(#arrow-${tier})`);
     line.setAttribute("role", "button");
     line.setAttribute("tabindex", "0");
@@ -170,6 +282,7 @@ function renderConnections(tier, canvas) {
     svg.append(line);
   }
 }
+
 function createNodeElement(node) {
   const card = document.createElement("article");
   card.className = "move-node";
@@ -178,10 +291,14 @@ function createNodeElement(node) {
   card.dataset.nodeId = node.id;
   card.style.left = `${node.x}px`;
   card.style.top = `${node.y}px`;
+  card.style.width = `${node.width || DEFAULT_NODE_WIDTH}px`;
+  card.style.minHeight = `${node.height || DEFAULT_NODE_HEIGHT}px`;
+
   const topline = document.createElement("div");
   topline.className = "node-topline";
   topline.innerHTML = `<span class="node-serial">FIELD SKILL // ${String(state.nodes.indexOf(node) + 1).padStart(2, "0")}</span><span aria-hidden="true">⠿</span>`;
   card.append(topline);
+
   const portrait = document.createElement("div");
   portrait.className = `portrait-wrap${node.image ? " has-image" : ""}`;
   const image = document.createElement("img");
@@ -198,6 +315,7 @@ function createNodeElement(node) {
   empty.innerHTML = "<strong>＋</strong>ADD IMAGE";
   portrait.append(image, empty);
   card.append(portrait);
+
   const fileInput = document.createElement("input");
   fileInput.className = "node-image-input";
   fileInput.type = "file";
@@ -226,6 +344,7 @@ function createNodeElement(node) {
     reader.readAsDataURL(file);
   });
   card.append(fileInput);
+
   const imageActions = document.createElement("div");
   imageActions.className = "node-image-actions";
   const uploadButton = makeButton("Upload", "node-mini-button");
@@ -245,6 +364,7 @@ function createNodeElement(node) {
   });
   imageActions.append(uploadButton, urlButton);
   card.append(imageActions);
+
   const title = document.createElement("div");
   title.className = "node-title";
   title.contentEditable = "true";
@@ -261,6 +381,7 @@ function createNodeElement(node) {
     saveState();
   });
   card.append(title);
+
   const notes = document.createElement("textarea");
   notes.className = "node-notes";
   notes.maxLength = 1000;
@@ -272,6 +393,7 @@ function createNodeElement(node) {
     saveState();
   });
   card.append(notes);
+
   const footer = document.createElement("div");
   footer.className = "node-footer";
   const lockButton = makeButton(node.locked ? "Unlock" : "Lock", "node-mini-button");
@@ -291,26 +413,63 @@ function createNodeElement(node) {
   });
   footer.append(lockButton, deleteButton);
   card.append(footer);
+
+  const resizeHandle = document.createElement("div");
+  resizeHandle.className = "node-resize-handle";
+  resizeHandle.textContent = "↘";
+  resizeHandle.title = "Drag to resize card";
+  resizeHandle.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    const zoom = state.zoom[node.tier] || 1;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startW = node.width || DEFAULT_NODE_WIDTH;
+    const startH = node.height || DEFAULT_NODE_HEIGHT;
+    resizeHandle.setPointerCapture(event.pointerId);
+
+    const onMove = (moveEvent) => {
+      node.width = clamp(startW + (moveEvent.clientX - startX) / zoom, MIN_NODE_WIDTH, MAX_NODE_WIDTH);
+      node.height = clamp(startH + (moveEvent.clientY - startY) / zoom, MIN_NODE_HEIGHT, MAX_NODE_HEIGHT);
+      card.style.width = `${node.width}px`;
+      card.style.minHeight = `${node.height}px`;
+      const stage = tierCanvases.get(node.tier).querySelector(".tier-stage");
+      renderConnections(node.tier, stage, state.nodes.filter((n) => n.tier === node.tier));
+    };
+    const onDone = () => {
+      resizeHandle.removeEventListener("pointermove", onMove);
+      resizeHandle.removeEventListener("pointerup", onDone);
+      resizeHandle.removeEventListener("pointercancel", onDone);
+      saveState();
+      render();
+    };
+    resizeHandle.addEventListener("pointermove", onMove);
+    resizeHandle.addEventListener("pointerup", onDone, { once: true });
+    resizeHandle.addEventListener("pointercancel", onDone, { once: true });
+  });
+  card.append(resizeHandle);
+
   card.addEventListener("click", (event) => {
-    if (!connectMode || event.target.closest("button, input, textarea, [contenteditable=true]")) return;
+    if (!connectMode || event.target.closest("button, input, textarea, [contenteditable=true], .node-resize-handle")) return;
     selectForConnection(node);
   });
+
   card.addEventListener("pointerdown", (event) => {
-    if (connectMode || event.button !== 0 || event.target.closest("button, input, textarea, [contenteditable=true]")) return;
+    if (connectMode || event.button !== 0 || event.target.closest("button, input, textarea, [contenteditable=true], .node-resize-handle")) return;
     const canvas = tierCanvases.get(node.tier);
-    const scaleX = canvas.offsetWidth / canvas.getBoundingClientRect().width || 1;
-    const scaleY = canvas.offsetHeight / canvas.getBoundingClientRect().height || 1;
+    const stage = canvas.querySelector(".tier-stage");
+    const zoom = state.zoom[node.tier] || 1;
     const startX = event.clientX;
     const startY = event.clientY;
     const originX = node.x;
     const originY = node.y;
     card.setPointerCapture(event.pointerId);
+
     const move = (moveEvent) => {
-      node.x = Math.max(0, originX + (moveEvent.clientX - startX) * scaleX);
-      node.y = Math.min(Math.max(0, originY + (moveEvent.clientY - startY) * scaleY), canvas.clientHeight - NODE_HEIGHT);
+      node.x = Math.max(0, originX + (moveEvent.clientX - startX) / zoom);
+      node.y = Math.max(0, originY + (moveEvent.clientY - startY) / zoom);
       card.style.left = `${node.x}px`;
       card.style.top = `${node.y}px`;
-      renderConnections(node.tier, canvas);
+      renderConnections(node.tier, stage, state.nodes.filter((n) => n.tier === node.tier));
     };
     const finish = () => {
       card.removeEventListener("pointermove", move);
@@ -325,6 +484,7 @@ function createNodeElement(node) {
   });
   return card;
 }
+
 function makeButton(label, className) {
   const button = document.createElement("button");
   button.type = "button";
@@ -332,6 +492,7 @@ function makeButton(label, className) {
   button.textContent = label;
   return button;
 }
+
 function selectForConnection(node) {
   if (!selectedNodeId) {
     selectedNodeId = node.id;
@@ -364,6 +525,7 @@ function selectForConnection(node) {
   selectedNodeId = null;
   render();
 }
+
 function updateConnectHint() {
   const existing = document.querySelector(".connect-hint");
   if (existing) existing.remove();
@@ -373,6 +535,7 @@ function updateConnectHint() {
   hint.textContent = selectedNodeId ? "Select a second move in this tier." : "Select two moves to connect. Click a line to remove it.";
   document.body.append(hint);
 }
+
 document.querySelector("#add-node").addEventListener("click", () => {
   const tier = document.querySelector("#new-node-tier").value;
   const nodesInTier = state.nodes.filter((node) => node.tier === tier);
@@ -382,6 +545,8 @@ document.querySelector("#add-node").addEventListener("click", () => {
     tier,
     x: 28 + Math.floor(nodesInTier.length / 5) * 215 + offset,
     y: 22 + offset,
+    width: window.innerWidth <= 700 ? 148 : DEFAULT_NODE_WIDTH,
+    height: DEFAULT_NODE_HEIGHT,
     title: "",
     notes: "",
     image: "",
@@ -392,11 +557,13 @@ document.querySelector("#add-node").addEventListener("click", () => {
   render();
   showNotice("Move node added. Drag it to reposition.");
 });
+
 connectButton.addEventListener("click", () => {
   connectMode = !connectMode;
   selectedNodeId = null;
   render();
 });
+
 document.querySelector("#export-json").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify({ version: 1, ...state }, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -407,6 +574,7 @@ document.querySelector("#export-json").addEventListener("click", () => {
   URL.revokeObjectURL(url);
   showNotice("Skill tree exported.");
 });
+
 const importFile = document.querySelector("#import-file");
 document.querySelector("#import-json").addEventListener("click", () => importFile.click());
 importFile.addEventListener("change", async () => {
@@ -418,6 +586,7 @@ importFile.addEventListener("change", async () => {
     if (!window.confirm(`Import ${imported.nodes.length} move(s) and replace the current skill tree?`)) return;
     state.nodes = imported.nodes;
     state.connections = imported.connections;
+    state.zoom = imported.zoom;
     selectedNodeId = null;
     saveState();
     render();
@@ -427,6 +596,13 @@ importFile.addEventListener("change", async () => {
     showNotice(`Import failed: ${error.message}`);
   } finally {
     importFile.value = "";
+  }
+});
+
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && fullscreenTier) {
+    fullscreenTier = null;
+    render();
   }
 });
 window.addEventListener("resize", render);
