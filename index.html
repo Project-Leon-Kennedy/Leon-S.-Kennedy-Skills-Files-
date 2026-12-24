@@ -1,1 +1,93 @@
-
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11161b">
+  <title>Leon S. Kennedy // Skill Tree</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="identity">
+        <p class="eyebrow">R.P.D. PERSONNEL DEVELOPMENT // FIELD DOSSIER 01</p>
+        <h1 id="day-count">DAY -- / 1,825</h1>
+        <p id="days-left" class="days-left">-- DAYS LEFT UNTIL LEON S. KENNEDY</p>
+      </div>
+      <div class="header-mark" aria-hidden="true">
+        <span class="mark-star">✳</span>
+        <span>RACCOON<br>POLICE</span>
+      </div>
+    </div>
+    <div class="toolbar" aria-label="Skill tree controls">
+      <label class="tier-picker" for="new-node-tier">
+        <span>DEPLOY TO</span>
+        <select id="new-node-tier">
+          <option value="rookie">TIER I — R.P.D. ROOKIE</option>
+          <option value="agent">TIER II — RE4 U.S. AGENT</option>
+          <option value="dso">TIER III — D.S.O. AGENT</option>
+        </select>
+      </label>
+      <button id="add-node" class="button button-primary" type="button"><span aria-hidden="true">＋</span> Add Move Node</button>
+      <button id="connect-mode" class="button" type="button" aria-pressed="false">Connect Mode: Off</button>
+      <span class="toolbar-spacer"></span>
+      <button id="export-json" class="button" type="button">Export JSON</button>
+      <button id="import-json" class="button" type="button">Import JSON</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+  <main class="workspace">
+    <section class="tier tier-rookie" data-tier="rookie" aria-labelledby="tier-rookie-title">
+      <div class="tier-heading">
+        <span class="tier-index">01</span>
+        <div>
+          <p class="tier-kicker">FOUNDATION / FIELD TRAINING</p>
+          <h2 id="tier-rookie-title">TIER I <span>— R.P.D. ROOKIE</span></h2>
+        </div>
+        <span class="tier-status">ROOKIE CLASS</span>
+      </div>
+      <div class="canvas-scroll">
+        <div class="tier-canvas" data-tier="rookie" aria-label="R.P.D. Rookie skill tree">
+          <svg class="connections" aria-label="Move connections"></svg>
+          <div class="empty-message">NO FIELD SKILLS LOGGED // ADD A MOVE NODE TO BEGIN</div>
+        </div>
+      </div>
+    </section>
+    <section class="tier tier-agent" data-tier="agent" aria-labelledby="tier-agent-title">
+      <div class="tier-heading">
+        <span class="tier-index">02</span>
+        <div>
+          <p class="tier-kicker">ADVANCED / SURVIVAL OPERATIONS</p>
+          <h2 id="tier-agent-title">TIER II <span>— RE4 U.S. AGENT</span></h2>
+        </div>
+        <span class="tier-status">U.S. GOVERNMENT</span>
+      </div>
+      <div class="canvas-scroll">
+        <div class="tier-canvas" data-tier="agent" aria-label="RE4 U.S. Agent skill tree">
+          <svg class="connections" aria-label="Move connections"></svg>
+          <div class="empty-message">NO FIELD SKILLS LOGGED // ADD A MOVE NODE TO BEGIN</div>
+        </div>
+      </div>
+    </section>
+    <section class="tier tier-dso" data-tier="dso" aria-labelledby="tier-dso-title">
+      <div class="tier-heading">
+        <span class="tier-index">03</span>
+        <div>
+          <p class="tier-kicker">ELITE / GLOBAL SECURITY</p>
+          <h2 id="tier-dso-title">TIER III <span>— D.S.O. AGENT</span></h2>
+        </div>
+        <span class="tier-status">CLASSIFIED</span>
+      </div>
+      <div class="canvas-scroll">
+        <div class="tier-canvas" data-tier="dso" aria-label="D.S.O. Agent skill tree">
+          <svg class="connections" aria-label="Move connections"></svg>
+          <div class="empty-message">NO FIELD SKILLS LOGGED // ADD A MOVE NODE TO BEGIN</div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="notice" class="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
