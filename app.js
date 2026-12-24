@@ -2,17 +2,23 @@
 const START_DATE = "2026-11-27";
 const CAMPAIGN_LENGTH = 1825;
 const STORAGE_KEY = "leon-s-kennedy-skill-tree-v1";
-// Tier accents are defined in style.css; change the image placeholder artwork in its .portrait-wrap rules.
+const PUBLIC_SEED_URL = "./skill-tree.json";
+
 const TIERS = ["rookie", "agent", "dso"];
-const DEFAULT_NODE_WIDTH = 190;
-const DEFAULT_NODE_HEIGHT = 270;
-const MIN_NODE_WIDTH = 110;
+const DEFAULT_NODE_WIDTH = 142;
+const DEFAULT_NODE_HEIGHT = 215;
+const MIN_NODE_WIDTH = 100;
 const MAX_NODE_WIDTH = 340;
-const MIN_NODE_HEIGHT = 170;
-const MAX_NODE_HEIGHT = 520;
+const MIN_NODE_HEIGHT = 150;
+const MAX_NODE_HEIGHT = 480;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-const state = loadState();
+// Creator Mode is enabled by adding ?creator=1 to your URL.
+const params = new URLSearchParams(window.location.search);
+const isCreatorMode = params.get("creator") === "1";
+document.body.classList.toggle("creator-mode", isCreatorMode);
+
+let state = loadLocalState();
 let connectMode = false;
 let selectedNodeId = null;
 let fullscreenTier = null;
@@ -44,7 +50,7 @@ function updateDayCounter() {
   daysLeft.textContent = `${remaining.toLocaleString("en-US")} DAYS LEFT UNTIL LEON S. KENNEDY`;
 }
 
-function loadState() {
+function loadLocalState() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return { nodes: [], connections: [], zoom: { rookie: 1, agent: 1, dso: 1 } };
@@ -52,6 +58,21 @@ function loadState() {
   } catch (error) {
     console.error("Could not load the saved skill tree.", error);
     return { nodes: [], connections: [], zoom: { rookie: 1, agent: 1, dso: 1 } };
+  }
+}
+
+async function loadPublicSeedIfNeeded() {
+  try {
+    const res = await fetch(PUBLIC_SEED_URL, { cache: "no-store" });
+    if (!res.ok) return;
+    const seed = normalizeState(await res.json());
+    // Visitors always see the published skill-tree.json; Creator uses localStorage if populated.
+    if (!isCreatorMode || state.nodes.length === 0) {
+      state = seed;
+      render();
+    }
+  } catch (_) {
+    // No published skill-tree.json yet — keep local state.
   }
 }
 
@@ -74,7 +95,6 @@ function normalizeState(value) {
       width: clamp(finiteNumber(raw.width, DEFAULT_NODE_WIDTH), MIN_NODE_WIDTH, MAX_NODE_WIDTH),
       height: clamp(finiteNumber(raw.height, DEFAULT_NODE_HEIGHT), MIN_NODE_HEIGHT, MAX_NODE_HEIGHT),
       title: safeString(raw.title, 120),
-      notes: safeString(raw.notes, 1000),
       image: safeImage(raw.image),
       locked: Boolean(raw.locked)
     });
@@ -119,6 +139,7 @@ function safeImage(value) {
 }
 
 function saveState() {
+  if (!isCreatorMode) return false;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
@@ -180,7 +201,7 @@ function ensureTierControls() {
 
 function setTierZoom(tier, nextZoom) {
   state.zoom[tier] = Number(clamp(nextZoom, 0.5, 1.6).toFixed(2));
-  saveState();
+  if (isCreatorMode) saveState();
   render();
 }
 
@@ -188,7 +209,7 @@ function toggleFullscreen(tier) {
   fullscreenTier = fullscreenTier === tier ? null : tier;
   render();
   if (fullscreenTier) {
-    showNotice("Fullscreen tier active. Tap Exit Fullscreen or press Esc.");
+    showNotice("Fullscreen tier active. Tap Exit or press Esc.");
   }
 }
 
@@ -210,7 +231,7 @@ function render() {
 
     stage.querySelectorAll(".move-node").forEach((node) => node.remove());
     canvas.classList.toggle("has-nodes", nodes.length > 0);
-    canvas.classList.toggle("connect-active", connectMode);
+    canvas.classList.toggle("connect-active", isCreatorMode && connectMode);
 
     const extent = Math.max(
       canvas.parentElement.clientWidth / zoom,
@@ -265,20 +286,22 @@ function renderConnections(tier, stage, nodes) {
     line.setAttribute("x2", String(to.x + tw / 2));
     line.setAttribute("y2", String(to.y + th / 2));
     line.setAttribute("marker-end", `url(#arrow-${tier})`);
-    line.setAttribute("role", "button");
-    line.setAttribute("tabindex", "0");
-    line.setAttribute("aria-label", "Remove connection");
-    const removeEdge = (event) => {
-      event.stopPropagation();
-      state.connections = state.connections.filter((item) => item !== edge);
-      saveState();
-      render();
-      showNotice("Connection removed.");
-    };
-    line.addEventListener("click", removeEdge);
-    line.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") removeEdge(event);
-    });
+    if (isCreatorMode) {
+      line.setAttribute("role", "button");
+      line.setAttribute("tabindex", "0");
+      line.setAttribute("aria-label", "Remove connection");
+      const removeEdge = (event) => {
+        event.stopPropagation();
+        state.connections = state.connections.filter((item) => item !== edge);
+        saveState();
+        render();
+        showNotice("Connection removed.");
+      };
+      line.addEventListener("click", removeEdge);
+      line.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") removeEdge(event);
+      });
+    }
     svg.append(line);
   }
 }
@@ -296,7 +319,7 @@ function createNodeElement(node) {
 
   const topline = document.createElement("div");
   topline.className = "node-topline";
-  topline.innerHTML = `<span class="node-serial">FIELD SKILL // ${String(state.nodes.indexOf(node) + 1).padStart(2, "0")}</span><span aria-hidden="true">⠿</span>`;
+  topline.innerHTML = `<span class="node-serial">SKILL // ${String(state.nodes.indexOf(node) + 1).padStart(2, "0")}</span><span class="drag-grip" aria-hidden="true">⠿</span>`;
   card.append(topline);
 
   const portrait = document.createElement("div");
@@ -308,7 +331,6 @@ function createNodeElement(node) {
   image.addEventListener("error", () => {
     image.hidden = true;
     portrait.classList.remove("has-image");
-    showNotice("Image could not be loaded. Check its URL or choose another file.");
   });
   const empty = document.createElement("div");
   empty.className = "portrait-empty";
@@ -316,172 +338,168 @@ function createNodeElement(node) {
   portrait.append(image, empty);
   card.append(portrait);
 
-  const fileInput = document.createElement("input");
-  fileInput.className = "node-image-input";
-  fileInput.type = "file";
-  fileInput.accept = "image/png,image/jpeg,image/gif,image/webp";
-  fileInput.setAttribute("aria-label", "Upload move image");
-  fileInput.addEventListener("change", () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
-      showNotice("Choose a PNG, JPG, GIF, or WebP image.");
-      fileInput.value = "";
-      return;
-    }
-    if (file.size > 2_500_000) {
-      showNotice("Choose an image smaller than 2.5 MB.");
-      fileInput.value = "";
-      return;
-    }
-    const reader = new FileReader();
-    reader.addEventListener("load", () => {
-      node.image = safeImage(reader.result);
+  if (isCreatorMode) {
+    const fileInput = document.createElement("input");
+    fileInput.className = "node-image-input";
+    fileInput.type = "file";
+    fileInput.accept = "image/png,image/jpeg,image/gif,image/webp";
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+        showNotice("Choose a PNG, JPG, GIF, or WebP image.");
+        fileInput.value = "";
+        return;
+      }
+      if (file.size > 2_500_000) {
+        showNotice("Choose an image smaller than 2.5 MB.");
+        fileInput.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.addEventListener("load", () => {
+        node.image = safeImage(reader.result);
+        saveState();
+        render();
+      });
+      reader.readAsDataURL(file);
+    });
+    card.append(fileInput);
+
+    const imageActions = document.createElement("div");
+    imageActions.className = "node-image-actions";
+    const uploadButton = makeButton("Upload", "node-mini-button");
+    uploadButton.addEventListener("click", () => fileInput.click());
+    const urlButton = makeButton("URL", "node-mini-button");
+    urlButton.addEventListener("click", () => {
+      const url = window.prompt("Enter an image URL or relative path:", node.image.startsWith("data:") ? "" : node.image);
+      if (url === null) return;
+      const trimmed = url.trim();
+      if (trimmed && !/^(https?:\/\/|\/|\.\/|\.\.\/)/i.test(trimmed)) {
+        showNotice("Use an http(s) URL or a relative image path.");
+        return;
+      }
+      node.image = safeImage(trimmed);
       saveState();
       render();
     });
-    reader.addEventListener("error", () => showNotice("The selected image could not be read."));
-    reader.readAsDataURL(file);
-  });
-  card.append(fileInput);
-
-  const imageActions = document.createElement("div");
-  imageActions.className = "node-image-actions";
-  const uploadButton = makeButton("Upload", "node-mini-button");
-  uploadButton.addEventListener("click", () => fileInput.click());
-  const urlButton = makeButton("Image URL", "node-mini-button");
-  urlButton.addEventListener("click", () => {
-    const url = window.prompt("Enter an image URL or relative path:", node.image.startsWith("data:") ? "" : node.image);
-    if (url === null) return;
-    const trimmed = url.trim();
-    if (trimmed && !/^(https?:\/\/|\/|\.\/|\.\.\/)/i.test(trimmed)) {
-      showNotice("Use an http(s) URL or a relative image path.");
-      return;
-    }
-    node.image = safeImage(trimmed);
-    saveState();
-    render();
-  });
-  imageActions.append(uploadButton, urlButton);
-  card.append(imageActions);
+    imageActions.append(uploadButton, urlButton);
+    card.append(imageActions);
+  }
 
   const title = document.createElement("div");
   title.className = "node-title";
-  title.contentEditable = "true";
-  title.setAttribute("role", "textbox");
+  title.contentEditable = isCreatorMode ? "true" : "false";
   title.setAttribute("aria-label", "Move name");
-  title.setAttribute("data-placeholder", "MOVE NAME");
   title.textContent = node.title;
-  title.addEventListener("input", () => {
-    node.title = safeString(title.textContent, 120);
-    saveState();
-  });
-  title.addEventListener("blur", () => {
-    node.title = safeString(title.textContent, 120);
-    saveState();
-  });
+  if (isCreatorMode) {
+    title.addEventListener("input", () => {
+      node.title = safeString(title.textContent, 120);
+      saveState();
+    });
+    title.addEventListener("blur", () => {
+      node.title = safeString(title.textContent, 120);
+      saveState();
+    });
+  }
   card.append(title);
 
-  const notes = document.createElement("textarea");
-  notes.className = "node-notes";
-  notes.maxLength = 1000;
-  notes.placeholder = "Optional field notes…";
-  notes.setAttribute("aria-label", "Optional move notes");
-  notes.value = node.notes;
-  notes.addEventListener("input", () => {
-    node.notes = notes.value;
-    saveState();
-  });
-  card.append(notes);
-
-  const footer = document.createElement("div");
-  footer.className = "node-footer";
-  const lockButton = makeButton(node.locked ? "Unlock" : "Lock", "node-mini-button");
-  lockButton.setAttribute("aria-pressed", String(node.locked));
-  lockButton.addEventListener("click", () => {
-    node.locked = !node.locked;
-    saveState();
-    render();
-  });
-  const deleteButton = makeButton("Delete", "node-mini-button delete-node");
-  deleteButton.addEventListener("click", () => {
-    state.nodes = state.nodes.filter((item) => item.id !== node.id);
-    state.connections = state.connections.filter((edge) => edge.from !== node.id && edge.to !== node.id);
-    if (selectedNodeId === node.id) selectedNodeId = null;
-    saveState();
-    render();
-  });
-  footer.append(lockButton, deleteButton);
-  card.append(footer);
-
-  const resizeHandle = document.createElement("div");
-  resizeHandle.className = "node-resize-handle";
-  resizeHandle.textContent = "↘";
-  resizeHandle.title = "Drag to resize card";
-  resizeHandle.addEventListener("pointerdown", (event) => {
-    event.stopPropagation();
-    const zoom = state.zoom[node.tier] || 1;
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const startW = node.width || DEFAULT_NODE_WIDTH;
-    const startH = node.height || DEFAULT_NODE_HEIGHT;
-    resizeHandle.setPointerCapture(event.pointerId);
-
-    const onMove = (moveEvent) => {
-      node.width = clamp(startW + (moveEvent.clientX - startX) / zoom, MIN_NODE_WIDTH, MAX_NODE_WIDTH);
-      node.height = clamp(startH + (moveEvent.clientY - startY) / zoom, MIN_NODE_HEIGHT, MAX_NODE_HEIGHT);
-      card.style.width = `${node.width}px`;
-      card.style.minHeight = `${node.height}px`;
-      const stage = tierCanvases.get(node.tier).querySelector(".tier-stage");
-      renderConnections(node.tier, stage, state.nodes.filter((n) => n.tier === node.tier));
-    };
-    const onDone = () => {
-      resizeHandle.removeEventListener("pointermove", onMove);
-      resizeHandle.removeEventListener("pointerup", onDone);
-      resizeHandle.removeEventListener("pointercancel", onDone);
+  // Single big all-caps LOCK / UNLOCK toggle (clickable only in Creator Mode)
+  const lockBigButton = makeButton(node.locked ? "UNLOCK" : "LOCK", "node-lock-big");
+  lockBigButton.setAttribute("aria-pressed", String(node.locked));
+  if (isCreatorMode) {
+    lockBigButton.addEventListener("click", () => {
+      node.locked = !node.locked;
       saveState();
       render();
-    };
-    resizeHandle.addEventListener("pointermove", onMove);
-    resizeHandle.addEventListener("pointerup", onDone, { once: true });
-    resizeHandle.addEventListener("pointercancel", onDone, { once: true });
-  });
-  card.append(resizeHandle);
+    });
+  }
+  card.append(lockBigButton);
 
-  card.addEventListener("click", (event) => {
-    if (!connectMode || event.target.closest("button, input, textarea, [contenteditable=true], .node-resize-handle")) return;
-    selectForConnection(node);
-  });
-
-  card.addEventListener("pointerdown", (event) => {
-    if (connectMode || event.button !== 0 || event.target.closest("button, input, textarea, [contenteditable=true], .node-resize-handle")) return;
-    const canvas = tierCanvases.get(node.tier);
-    const stage = canvas.querySelector(".tier-stage");
-    const zoom = state.zoom[node.tier] || 1;
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const originX = node.x;
-    const originY = node.y;
-    card.setPointerCapture(event.pointerId);
-
-    const move = (moveEvent) => {
-      node.x = Math.max(0, originX + (moveEvent.clientX - startX) / zoom);
-      node.y = Math.max(0, originY + (moveEvent.clientY - startY) / zoom);
-      card.style.left = `${node.x}px`;
-      card.style.top = `${node.y}px`;
-      renderConnections(node.tier, stage, state.nodes.filter((n) => n.tier === node.tier));
-    };
-    const finish = () => {
-      card.removeEventListener("pointermove", move);
-      card.removeEventListener("pointerup", finish);
-      card.removeEventListener("pointercancel", finish);
+  if (isCreatorMode) {
+    const creatorActions = document.createElement("div");
+    creatorActions.className = "node-creator-actions";
+    const deleteButton = makeButton("Delete", "node-mini-button delete-node");
+    deleteButton.addEventListener("click", () => {
+      state.nodes = state.nodes.filter((item) => item.id !== node.id);
+      state.connections = state.connections.filter((edge) => edge.from !== node.id && edge.to !== node.id);
+      if (selectedNodeId === node.id) selectedNodeId = null;
       saveState();
       render();
-    };
-    card.addEventListener("pointermove", move);
-    card.addEventListener("pointerup", finish, { once: true });
-    card.addEventListener("pointercancel", finish, { once: true });
-  });
+    });
+    creatorActions.append(deleteButton);
+    card.append(creatorActions);
+
+    const resizeHandle = document.createElement("div");
+    resizeHandle.className = "node-resize-handle";
+    resizeHandle.textContent = "↘";
+    resizeHandle.title = "Drag to resize card";
+    resizeHandle.addEventListener("pointerdown", (event) => {
+      event.stopPropagation();
+      const zoom = state.zoom[node.tier] || 1;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startW = node.width || DEFAULT_NODE_WIDTH;
+      const startH = node.height || DEFAULT_NODE_HEIGHT;
+      resizeHandle.setPointerCapture(event.pointerId);
+
+      const onMove = (moveEvent) => {
+        node.width = clamp(startW + (moveEvent.clientX - startX) / zoom, MIN_NODE_WIDTH, MAX_NODE_WIDTH);
+        node.height = clamp(startH + (moveEvent.clientY - startY) / zoom, MIN_NODE_HEIGHT, MAX_NODE_HEIGHT);
+        card.style.width = `${node.width}px`;
+        card.style.minHeight = `${node.height}px`;
+        const stage = tierCanvases.get(node.tier).querySelector(".tier-stage");
+        renderConnections(node.tier, stage, state.nodes.filter((n) => n.tier === node.tier));
+      };
+      const onDone = () => {
+        resizeHandle.removeEventListener("pointermove", onMove);
+        resizeHandle.removeEventListener("pointerup", onDone);
+        resizeHandle.removeEventListener("pointercancel", onDone);
+        saveState();
+        render();
+      };
+      resizeHandle.addEventListener("pointermove", onMove);
+      resizeHandle.addEventListener("pointerup", onDone, { once: true });
+      resizeHandle.addEventListener("pointercancel", onDone, { once: true });
+    });
+    card.append(resizeHandle);
+
+    card.addEventListener("click", (event) => {
+      if (!connectMode || event.target.closest("button, input, [contenteditable=true], .node-resize-handle")) return;
+      selectForConnection(node);
+    });
+
+    card.addEventListener("pointerdown", (event) => {
+      if (connectMode || event.button !== 0 || event.target.closest("button, input, [contenteditable=true], .node-resize-handle")) return;
+      const canvas = tierCanvases.get(node.tier);
+      const stage = canvas.querySelector(".tier-stage");
+      const zoom = state.zoom[node.tier] || 1;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const originX = node.x;
+      const originY = node.y;
+      card.setPointerCapture(event.pointerId);
+
+      const move = (moveEvent) => {
+        node.x = Math.max(0, originX + (moveEvent.clientX - startX) / zoom);
+        node.y = Math.max(0, originY + (moveEvent.clientY - startY) / zoom);
+        card.style.left = `${node.x}px`;
+        card.style.top = `${node.y}px`;
+        renderConnections(node.tier, stage, state.nodes.filter((n) => n.tier === node.tier));
+      };
+      const finish = () => {
+        card.removeEventListener("pointermove", move);
+        card.removeEventListener("pointerup", finish);
+        card.removeEventListener("pointercancel", finish);
+        saveState();
+        render();
+      };
+      card.addEventListener("pointermove", move);
+      card.addEventListener("pointerup", finish, { once: true });
+      card.addEventListener("pointercancel", finish, { once: true });
+    });
+  }
+
   return card;
 }
 
@@ -509,7 +527,7 @@ function selectForConnection(node) {
   if (!first || first.tier !== node.tier) {
     selectedNodeId = node.id;
     render();
-    showNotice("Connections can only join moves in the same tier. Select another move here.");
+    showNotice("Connections can only join moves in the same tier.");
     return;
   }
   const exists = state.connections.some((edge) =>
@@ -529,75 +547,74 @@ function selectForConnection(node) {
 function updateConnectHint() {
   const existing = document.querySelector(".connect-hint");
   if (existing) existing.remove();
-  if (!connectMode) return;
+  if (!isCreatorMode || !connectMode) return;
   const hint = document.createElement("div");
   hint.className = "connect-hint";
   hint.textContent = selectedNodeId ? "Select a second move in this tier." : "Select two moves to connect. Click a line to remove it.";
   document.body.append(hint);
 }
 
-document.querySelector("#add-node").addEventListener("click", () => {
-  const tier = document.querySelector("#new-node-tier").value;
-  const nodesInTier = state.nodes.filter((node) => node.tier === tier);
-  const offset = (nodesInTier.length % 5) * 24;
-  const node = {
-    id: crypto.randomUUID ? crypto.randomUUID() : `node-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    tier,
-    x: 28 + Math.floor(nodesInTier.length / 5) * 215 + offset,
-    y: 22 + offset,
-    width: window.innerWidth <= 700 ? 148 : DEFAULT_NODE_WIDTH,
-    height: DEFAULT_NODE_HEIGHT,
-    title: "",
-    notes: "",
-    image: "",
-    locked: false
-  };
-  state.nodes.push(node);
-  saveState();
-  render();
-  showNotice("Move node added. Drag it to reposition.");
-});
-
-connectButton.addEventListener("click", () => {
-  connectMode = !connectMode;
-  selectedNodeId = null;
-  render();
-});
-
-document.querySelector("#export-json").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify({ version: 1, ...state }, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = "leon-s-kennedy-skill-tree.json";
-  anchor.click();
-  URL.revokeObjectURL(url);
-  showNotice("Skill tree exported.");
-});
-
-const importFile = document.querySelector("#import-file");
-document.querySelector("#import-json").addEventListener("click", () => importFile.click());
-importFile.addEventListener("change", async () => {
-  const file = importFile.files?.[0];
-  if (!file) return;
-  try {
-    const parsed = JSON.parse(await file.text());
-    const imported = normalizeState(parsed);
-    if (!window.confirm(`Import ${imported.nodes.length} move(s) and replace the current skill tree?`)) return;
-    state.nodes = imported.nodes;
-    state.connections = imported.connections;
-    state.zoom = imported.zoom;
-    selectedNodeId = null;
+if (isCreatorMode) {
+  document.querySelector("#add-node").addEventListener("click", () => {
+    const tier = document.querySelector("#new-node-tier").value;
+    const nodesInTier = state.nodes.filter((node) => node.tier === tier);
+    const offset = (nodesInTier.length % 5) * 20;
+    const node = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `node-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      tier,
+      x: 24 + Math.floor(nodesInTier.length / 5) * 165 + offset,
+      y: 20 + offset,
+      width: window.innerWidth <= 700 ? 124 : DEFAULT_NODE_WIDTH,
+      height: DEFAULT_NODE_HEIGHT,
+      title: "",
+      image: "",
+      locked: false
+    };
+    state.nodes.push(node);
     saveState();
     render();
-    showNotice("Skill tree imported.");
-  } catch (error) {
-    console.error("Could not import skill tree JSON.", error);
-    showNotice(`Import failed: ${error.message}`);
-  } finally {
-    importFile.value = "";
-  }
-});
+    showNotice("Move node added.");
+  });
+
+  connectButton.addEventListener("click", () => {
+    connectMode = !connectMode;
+    selectedNodeId = null;
+    render();
+  });
+
+  document.querySelector("#export-json").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify({ version: 1, ...state }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "skill-tree.json";
+    anchor.click();
+    URL.revokeObjectURL(url);
+    showNotice("Exported as skill-tree.json — upload it to GitHub!");
+  });
+
+  const importFile = document.querySelector("#import-file");
+  document.querySelector("#import-json").addEventListener("click", () => importFile.click());
+  importFile.addEventListener("change", async () => {
+    const file = importFile.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const imported = normalizeState(parsed);
+      if (!window.confirm(`Import ${imported.nodes.length} move(s) and replace the current skill tree?`)) return;
+      state = imported;
+      selectedNodeId = null;
+      saveState();
+      render();
+      showNotice("Skill tree imported.");
+    } catch (error) {
+      console.error("Could not import skill tree JSON.", error);
+      showNotice(`Import failed: ${error.message}`);
+    } finally {
+      importFile.value = "";
+    }
+  });
+}
 
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && fullscreenTier) {
@@ -608,3 +625,4 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("resize", render);
 updateDayCounter();
 render();
+loadPublicSeedIfNeeded();
