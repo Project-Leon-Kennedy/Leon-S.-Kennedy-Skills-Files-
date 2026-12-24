@@ -3,6 +3,8 @@ const START_DATE = "2026-11-27";
 const CAMPAIGN_LENGTH = 1825;
 const STORAGE_KEY = "leon-s-kennedy-skill-tree-v1";
 const PUBLIC_SEED_URL = "./skill-tree.json";
+// Change this password to whatever you want and save it on your phone & iPad.
+const EDITOR_PASSWORD = "RPD-LEON-2026";
 
 const TIERS = ["rookie", "agent", "dso"];
 const DEFAULT_NODE_WIDTH = 142;
@@ -13,10 +15,9 @@ const MIN_NODE_HEIGHT = 150;
 const MAX_NODE_HEIGHT = 480;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-// Creator Mode is enabled by adding ?creator=1 to your URL.
-const params = new URLSearchParams(window.location.search);
-const isCreatorMode = params.get("creator") === "1";
-document.body.classList.toggle("creator-mode", isCreatorMode);
+// Always starts in VIEWER mode unless the user unlocks Editor Mode with the password.
+let isEditorMode = false;
+document.body.classList.toggle("editor-mode", isEditorMode);
 
 let state = loadLocalState();
 let connectMode = false;
@@ -26,6 +27,9 @@ let noticeTimer;
 
 const dayCount = document.querySelector("#day-count");
 const daysLeft = document.querySelector("#days-left");
+const unlockedCount = document.querySelector("#unlocked-count");
+const liveTimer = document.querySelector("#live-timer");
+const modeToggle = document.querySelector("#mode-toggle");
 const notice = document.querySelector("#notice");
 const connectButton = document.querySelector("#connect-mode");
 const tierSections = new Map(
@@ -34,6 +38,12 @@ const tierSections = new Map(
 const tierCanvases = new Map(
   [...document.querySelectorAll(".tier-canvas")].map((canvas) => [canvas.dataset.tier, canvas])
 );
+
+function getCampaignEndDate() {
+  const [year, month, day] = START_DATE.split("-").map(Number);
+  const start = new Date(year, month - 1, day);
+  return new Date(start.getTime() + CAMPAIGN_LENGTH * 86400000);
+}
 
 function localDateAtMidnight(date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -48,6 +58,29 @@ function updateDayCounter() {
   const remaining = Math.max(0, CAMPAIGN_LENGTH - currentDay);
   dayCount.textContent = `DAY ${currentDay.toLocaleString("en-US")} / ${CAMPAIGN_LENGTH.toLocaleString("en-US")}`;
   daysLeft.textContent = `${remaining.toLocaleString("en-US")} DAYS LEFT UNTIL LEON S. KENNEDY`;
+}
+
+function updateLiveTimer() {
+  if (!liveTimer) return;
+  const diffMs = Math.max(0, getCampaignEndDate().getTime() - Date.now());
+  const totalTenths = Math.floor(diffMs / 100);
+  const tenths = totalTenths % 10;
+  const totalSeconds = Math.floor(totalTenths / 10);
+  const seconds = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const totalHours = Math.floor(totalMinutes / 60);
+  const hours = totalHours % 24;
+  const days = Math.floor(totalHours / 24);
+  const pad = (n) => String(n).padStart(2, "0");
+  liveTimer.textContent = `${days.toLocaleString("en-US")}D ${pad(hours)}H ${pad(minutes)}M ${pad(seconds)}.${tenths}S`;
+}
+
+function updateUnlockedCount() {
+  if (!unlockedCount) return;
+  const total = state.nodes.length;
+  const unlocked = state.nodes.filter((n) => !n.locked).length;
+  unlockedCount.textContent = `${unlocked} / ${total}`;
 }
 
 function loadLocalState() {
@@ -66,13 +99,12 @@ async function loadPublicSeedIfNeeded() {
     const res = await fetch(PUBLIC_SEED_URL, { cache: "no-store" });
     if (!res.ok) return;
     const seed = normalizeState(await res.json());
-    // Visitors always see the published skill-tree.json; Creator uses localStorage if populated.
-    if (!isCreatorMode || state.nodes.length === 0) {
+    if (!isEditorMode || state.nodes.length === 0) {
       state = seed;
       render();
     }
   } catch (_) {
-    // No published skill-tree.json yet — keep local state.
+    // No published skill-tree.json yet.
   }
 }
 
@@ -139,7 +171,7 @@ function safeImage(value) {
 }
 
 function saveState() {
-  if (!isCreatorMode) return false;
+  if (!isEditorMode) return false;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
@@ -201,7 +233,7 @@ function ensureTierControls() {
 
 function setTierZoom(tier, nextZoom) {
   state.zoom[tier] = Number(clamp(nextZoom, 0.5, 1.6).toFixed(2));
-  if (isCreatorMode) saveState();
+  if (isEditorMode) saveState();
   render();
 }
 
@@ -215,6 +247,10 @@ function toggleFullscreen(tier) {
 
 function render() {
   ensureTierControls();
+  document.body.classList.toggle("editor-mode", isEditorMode);
+  modeToggle.textContent = isEditorMode ? "MODE: EDITOR" : "MODE: VIEWER";
+  updateUnlockedCount();
+
   for (const tier of TIERS) {
     const section = tierSections.get(tier);
     const canvas = tierCanvases.get(tier);
@@ -231,7 +267,7 @@ function render() {
 
     stage.querySelectorAll(".move-node").forEach((node) => node.remove());
     canvas.classList.toggle("has-nodes", nodes.length > 0);
-    canvas.classList.toggle("connect-active", isCreatorMode && connectMode);
+    canvas.classList.toggle("connect-active", isEditorMode && connectMode);
 
     const extent = Math.max(
       canvas.parentElement.clientWidth / zoom,
@@ -244,8 +280,10 @@ function render() {
     renderConnections(tier, stage, nodes);
     for (const node of nodes) stage.append(createNodeElement(node));
   }
-  connectButton.setAttribute("aria-pressed", String(connectMode));
-  connectButton.textContent = `Connect Mode: ${connectMode ? "On" : "Off"}`;
+  if (connectButton) {
+    connectButton.setAttribute("aria-pressed", String(connectMode));
+    connectButton.textContent = `Connect Mode: ${connectMode ? "On" : "Off"}`;
+  }
   updateConnectHint();
 }
 
@@ -286,7 +324,7 @@ function renderConnections(tier, stage, nodes) {
     line.setAttribute("x2", String(to.x + tw / 2));
     line.setAttribute("y2", String(to.y + th / 2));
     line.setAttribute("marker-end", `url(#arrow-${tier})`);
-    if (isCreatorMode) {
+    if (isEditorMode) {
       line.setAttribute("role", "button");
       line.setAttribute("tabindex", "0");
       line.setAttribute("aria-label", "Remove connection");
@@ -338,7 +376,7 @@ function createNodeElement(node) {
   portrait.append(image, empty);
   card.append(portrait);
 
-  if (isCreatorMode) {
+  if (isEditorMode) {
     const fileInput = document.createElement("input");
     fileInput.className = "node-image-input";
     fileInput.type = "file";
@@ -389,10 +427,10 @@ function createNodeElement(node) {
 
   const title = document.createElement("div");
   title.className = "node-title";
-  title.contentEditable = isCreatorMode ? "true" : "false";
+  title.contentEditable = isEditorMode ? "true" : "false";
   title.setAttribute("aria-label", "Move name");
   title.textContent = node.title;
-  if (isCreatorMode) {
+  if (isEditorMode) {
     title.addEventListener("input", () => {
       node.title = safeString(title.textContent, 120);
       saveState();
@@ -404,10 +442,9 @@ function createNodeElement(node) {
   }
   card.append(title);
 
-  // Single big all-caps LOCK / UNLOCK toggle (clickable only in Creator Mode)
   const lockBigButton = makeButton(node.locked ? "UNLOCK" : "LOCK", "node-lock-big");
   lockBigButton.setAttribute("aria-pressed", String(node.locked));
-  if (isCreatorMode) {
+  if (isEditorMode) {
     lockBigButton.addEventListener("click", () => {
       node.locked = !node.locked;
       saveState();
@@ -416,7 +453,7 @@ function createNodeElement(node) {
   }
   card.append(lockBigButton);
 
-  if (isCreatorMode) {
+  if (isEditorMode) {
     const creatorActions = document.createElement("div");
     creatorActions.className = "node-creator-actions";
     const deleteButton = makeButton("Delete", "node-mini-button delete-node");
@@ -547,74 +584,99 @@ function selectForConnection(node) {
 function updateConnectHint() {
   const existing = document.querySelector(".connect-hint");
   if (existing) existing.remove();
-  if (!isCreatorMode || !connectMode) return;
+  if (!isEditorMode || !connectMode) return;
   const hint = document.createElement("div");
   hint.className = "connect-hint";
   hint.textContent = selectedNodeId ? "Select a second move in this tier." : "Select two moves to connect. Click a line to remove it.";
   document.body.append(hint);
 }
 
-if (isCreatorMode) {
-  document.querySelector("#add-node").addEventListener("click", () => {
-    const tier = document.querySelector("#new-node-tier").value;
-    const nodesInTier = state.nodes.filter((node) => node.tier === tier);
-    const offset = (nodesInTier.length % 5) * 20;
-    const node = {
-      id: crypto.randomUUID ? crypto.randomUUID() : `node-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      tier,
-      x: 24 + Math.floor(nodesInTier.length / 5) * 165 + offset,
-      y: 20 + offset,
-      width: window.innerWidth <= 700 ? 124 : DEFAULT_NODE_WIDTH,
-      height: DEFAULT_NODE_HEIGHT,
-      title: "",
-      image: "",
-      locked: false
-    };
-    state.nodes.push(node);
-    saveState();
-    render();
-    showNotice("Move node added.");
-  });
-
-  connectButton.addEventListener("click", () => {
-    connectMode = !connectMode;
+// Editor / Viewer toggle with password
+modeToggle.addEventListener("click", () => {
+  if (isEditorMode) {
+    isEditorMode = false;
+    connectMode = false;
     selectedNodeId = null;
     render();
-  });
+    showNotice("Switched to Viewer mode.");
+    return;
+  }
+  const attempt = window.prompt("Enter Editor password:");
+  if (attempt === null) return;
+  if (attempt === EDITOR_PASSWORD) {
+    isEditorMode = true;
+    render();
+    showNotice("Editor mode unlocked.");
+  } else {
+    showNotice("Incorrect password.");
+  }
+});
 
-  document.querySelector("#export-json").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify({ version: 1, ...state }, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "skill-tree.json";
-    anchor.click();
-    URL.revokeObjectURL(url);
-    showNotice("Exported as skill-tree.json — upload it to GitHub!");
-  });
+document.querySelector("#add-node").addEventListener("click", () => {
+  if (!isEditorMode) return;
+  const tier = document.querySelector("#new-node-tier").value;
+  const nodesInTier = state.nodes.filter((node) => node.tier === tier);
+  const offset = (nodesInTier.length % 5) * 20;
+  const node = {
+    id: crypto.randomUUID ? crypto.randomUUID() : `node-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    tier,
+    x: 24 + Math.floor(nodesInTier.length / 5) * 165 + offset,
+    y: 20 + offset,
+    width: window.innerWidth <= 700 ? 124 : DEFAULT_NODE_WIDTH,
+    height: DEFAULT_NODE_HEIGHT,
+    title: "",
+    image: "",
+    locked: false
+  };
+  state.nodes.push(node);
+  saveState();
+  render();
+  showNotice("Move node added.");
+});
 
-  const importFile = document.querySelector("#import-file");
-  document.querySelector("#import-json").addEventListener("click", () => importFile.click());
-  importFile.addEventListener("change", async () => {
-    const file = importFile.files?.[0];
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text());
-      const imported = normalizeState(parsed);
-      if (!window.confirm(`Import ${imported.nodes.length} move(s) and replace the current skill tree?`)) return;
-      state = imported;
-      selectedNodeId = null;
-      saveState();
-      render();
-      showNotice("Skill tree imported.");
-    } catch (error) {
-      console.error("Could not import skill tree JSON.", error);
-      showNotice(`Import failed: ${error.message}`);
-    } finally {
-      importFile.value = "";
-    }
-  });
-}
+connectButton.addEventListener("click", () => {
+  if (!isEditorMode) return;
+  connectMode = !connectMode;
+  selectedNodeId = null;
+  render();
+});
+
+document.querySelector("#export-json").addEventListener("click", () => {
+  if (!isEditorMode) return;
+  const blob = new Blob([JSON.stringify({ version: 1, ...state }, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "skill-tree.json";
+  anchor.click();
+  URL.revokeObjectURL(url);
+  showNotice("Exported as skill-tree.json — upload it to GitHub!");
+});
+
+const importFile = document.querySelector("#import-file");
+document.querySelector("#import-json").addEventListener("click", () => {
+  if (isEditorMode) importFile.click();
+});
+importFile.addEventListener("change", async () => {
+  if (!isEditorMode) return;
+  const file = importFile.files?.[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    const imported = normalizeState(parsed);
+    if (!window.confirm(`Import ${imported.nodes.length} move(s) and replace the current skill tree?`)) return;
+    state = imported;
+    selectedNodeId = null;
+    saveState();
+    render();
+    showNotice("Skill tree imported.");
+  } catch (error) {
+    console.error("Could not import skill tree JSON.", error);
+    showNotice(`Import failed: ${error.message}`);
+  } finally {
+    importFile.value = "";
+  }
+});
 
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && fullscreenTier) {
@@ -623,6 +685,9 @@ window.addEventListener("keydown", (event) => {
   }
 });
 window.addEventListener("resize", render);
+
 updateDayCounter();
+updateLiveTimer();
+setInterval(updateLiveTimer, 100);
 render();
 loadPublicSeedIfNeeded();
