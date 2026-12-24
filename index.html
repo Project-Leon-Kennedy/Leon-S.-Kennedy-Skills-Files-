@@ -16,12 +16,29 @@
         <h1 id="day-count">DAY -- / 1,825</h1>
         <p id="days-left" class="days-left">-- DAYS LEFT UNTIL LEON S. KENNEDY</p>
       </div>
-      <div class="header-mark" aria-hidden="true">
-        <span class="mark-star">✳</span>
-        <span>RACCOON<br>POLICE</span>
+      <div class="header-right">
+        <button id="mode-toggle" class="button mode-toggle" type="button">MODE: VIEWER</button>
+        <div class="header-mark" aria-hidden="true">
+          <span class="mark-star">✳</span>
+          <span>RACCOON<br>POLICE</span>
+        </div>
       </div>
     </div>
-    <div class="toolbar" aria-label="Skill tree controls">
+
+    <!-- Shown ONLY in Viewer Mode -->
+    <div class="viewer-bar" aria-label="Mission progress">
+      <div class="viewer-stat">
+        <span class="viewer-label">MOVES UNLOCKED</span>
+        <span id="unlocked-count" class="viewer-value">0 / 0</span>
+      </div>
+      <div class="viewer-stat viewer-timer-wrap">
+        <span class="viewer-label">TIME REMAINING</span>
+        <span id="live-timer" class="viewer-value">--D --H --M --.-S</span>
+      </div>
+    </div>
+
+    <!-- Shown ONLY in Editor Mode (after password) -->
+    <div class="toolbar editor-only" aria-label="Skill tree controls">
       <label class="tier-picker" for="new-node-tier">
         <span>DEPLOY TO</span>
         <select id="new-node-tier">
@@ -38,6 +55,7 @@
       <input id="import-file" type="file" accept=".json,application/json" hidden>
     </div>
   </header>
+
   <main class="workspace">
     <section class="tier tier-rookie" data-tier="rookie" aria-labelledby="tier-rookie-title">
       <div class="tier-heading">
@@ -51,10 +69,11 @@
       <div class="canvas-scroll">
         <div class="tier-canvas" data-tier="rookie" aria-label="R.P.D. Rookie skill tree">
           <svg class="connections" aria-label="Move connections"></svg>
-          <div class="empty-message">NO FIELD SKILLS LOGGED // ADD A MOVE NODE TO BEGIN</div>
+          <div class="empty-message">NO FIELD SKILLS LOGGED</div>
         </div>
       </div>
     </section>
+
     <section class="tier tier-agent" data-tier="agent" aria-labelledby="tier-agent-title">
       <div class="tier-heading">
         <span class="tier-index">02</span>
@@ -67,10 +86,11 @@
       <div class="canvas-scroll">
         <div class="tier-canvas" data-tier="agent" aria-label="RE4 U.S. Agent skill tree">
           <svg class="connections" aria-label="Move connections"></svg>
-          <div class="empty-message">NO FIELD SKILLS LOGGED // ADD A MOVE NODE TO BEGIN</div>
+          <div class="empty-message">NO FIELD SKILLS LOGGED</div>
         </div>
       </div>
     </section>
+
     <section class="tier tier-dso" data-tier="dso" aria-labelledby="tier-dso-title">
       <div class="tier-heading">
         <span class="tier-index">03</span>
@@ -83,7 +103,7 @@
       <div class="canvas-scroll">
         <div class="tier-canvas" data-tier="dso" aria-label="D.S.O. Agent skill tree">
           <svg class="connections" aria-label="Move connections"></svg>
-          <div class="empty-message">NO FIELD SKILLS LOGGED // ADD A MOVE NODE TO BEGIN</div>
+          <div class="empty-message">NO FIELD SKILLS LOGGED</div>
         </div>
       </div>
     </section>
