@@ -35,9 +35,9 @@ button { color: inherit; }
 }
 .masthead-inner {
   max-width: 1600px;
-  min-height: 128px;
+  min-height: 120px;
   margin: auto;
-  padding: 21px 34px 16px;
+  padding: 20px 34px 14px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -76,13 +76,16 @@ h1 {
 .mark-star { color: var(--agent); font-size: 34px; }
 .toolbar {
   max-width: 1600px;
-  min-height: 56px;
+  min-height: 52px;
   margin: auto;
   padding: 8px 34px 12px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+body:not(.creator-mode) .toolbar {
+  display: none;
 }
 .tier-picker {
   min-height: 36px;
@@ -156,7 +159,7 @@ h1 {
   max-height: none;
 }
 .tier-heading {
-  min-height: 70px;
+  min-height: 66px;
   padding: 12px 17px;
   display: flex;
   align-items: center;
@@ -209,7 +212,7 @@ h1 {
 .tier-canvas {
   position: relative;
   width: max(100%, calc(var(--canvas-width, 0px) * var(--zoom, 1)));
-  height: calc(330px * var(--zoom, 1));
+  height: calc(310px * var(--zoom, 1));
   min-width: 100%;
   isolation: isolate;
   background-image:
@@ -220,12 +223,12 @@ h1 {
 .tier-stage {
   position: relative;
   width: var(--canvas-width, 100%);
-  height: 330px;
+  height: 310px;
   transform: scale(var(--zoom, 1));
   transform-origin: 0 0;
 }
 .tier.is-fullscreen .tier-stage {
-  height: max(330px, calc(100vh - 96px));
+  height: max(310px, calc(100vh - 90px));
 }
 .empty-message {
   position: absolute;
@@ -254,46 +257,58 @@ h1 {
   stroke: var(--accent);
   stroke-width: 2;
   opacity: .82;
+  pointer-events: none;
+}
+body.creator-mode .connection-line {
   pointer-events: stroke;
   cursor: pointer;
 }
-.connection-line:hover { stroke-width: 4; opacity: 1; }
+body.creator-mode .connection-line:hover { stroke-width: 4; opacity: 1; }
+
 .move-node {
   --node-accent: var(--rookie);
   position: absolute;
   z-index: 2;
-  width: 190px;
-  min-width: 110px;
-  min-height: 170px;
-  padding: 8px 8px 18px;
+  width: 142px;
+  min-width: 100px;
+  min-height: 150px;
+  padding: 7px;
   background: #202a32;
   border: 1px solid var(--node-accent);
   box-shadow: 0 5px 16px #0008, 0 0 10px color-mix(in srgb, var(--node-accent), transparent 78%);
   touch-action: none;
   user-select: none;
+  display: flex;
+  flex-direction: column;
 }
 .tier-agent .move-node { --node-accent: var(--agent); }
 .tier-dso .move-node { --node-accent: var(--dso); }
-.move-node.is-locked { border-color: #59636a; box-shadow: 0 5px 16px #0008; }
+.move-node.is-locked {
+  border-color: #4f5960;
+  box-shadow: 0 5px 14px #0009;
+}
 .move-node.is-selected { outline: 2px solid #f1e4a6; outline-offset: 2px; }
 .connect-active .move-node { cursor: crosshair; }
+
 .node-topline {
-  min-height: 19px;
+  min-height: 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   color: var(--node-accent);
-  font: 9px "SFMono-Regular", Consolas, monospace;
+  font: 8px "SFMono-Regular", Consolas, monospace;
   letter-spacing: .08em;
-  cursor: grab;
 }
-.node-topline:active { cursor: grabbing; }
+body.creator-mode .node-topline { cursor: grab; }
+body.creator-mode .node-topline:active { cursor: grabbing; }
 .node-serial { opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body:not(.creator-mode) .drag-grip { display: none; }
+
 .portrait-wrap {
   position: relative;
   width: 100%;
   aspect-ratio: 1;
-  margin: 5px 0 8px;
+  margin: 4px 0 6px;
   overflow: hidden;
   background:
     linear-gradient(135deg, transparent 49.5%, #53616b55 50%, transparent 50.5%),
@@ -301,7 +316,18 @@ h1 {
     #141b20;
   border: 1px dashed #62717b;
 }
-.portrait-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.portrait-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: filter .25s ease, opacity .25s ease;
+}
+/* Silhouette filter when LOCKED */
+.move-node.is-locked .portrait-wrap img {
+  filter: brightness(0.06) contrast(1.45) grayscale(1);
+  opacity: .92;
+}
 .portrait-empty {
   position: absolute;
   inset: 0;
@@ -309,72 +335,95 @@ h1 {
   place-content: center;
   color: #82919a;
   text-align: center;
-  font: 9px/1.7 "SFMono-Regular", Consolas, monospace;
+  font: 8px/1.6 "SFMono-Regular", Consolas, monospace;
   letter-spacing: .08em;
 }
-.portrait-empty strong { font-size: 24px; font-weight: 400; color: #63727b; }
+.portrait-empty strong { font-size: 20px; font-weight: 400; color: #63727b; }
 .portrait-wrap.has-image .portrait-empty { display: none; }
 .node-image-input { display: none; }
 .node-image-actions {
   display: flex;
-  gap: 5px;
-  margin-bottom: 8px;
+  gap: 4px;
+  margin-bottom: 6px;
 }
+body:not(.creator-mode) .node-image-actions { display: none; }
 .node-mini-button {
   flex: 1;
-  padding: 5px 3px;
+  padding: 4px 3px;
   border: 1px solid #43515a;
   color: #aebbc3;
   background: #182026;
-  font: 9px "SFMono-Regular", Consolas, monospace;
+  font: 8px "SFMono-Regular", Consolas, monospace;
   cursor: pointer;
 }
 .node-mini-button:hover { border-color: var(--node-accent); color: var(--text); }
+
 .node-title {
-  min-height: 26px;
-  padding: 5px 6px;
+  min-height: 24px;
+  padding: 4px 5px;
   color: #f0f3f5;
   background: #182026;
   border: 1px solid #37444d;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1.25;
+  text-align: center;
   overflow-wrap: anywhere;
   outline: 0;
   user-select: text;
 }
 .node-title:empty::before { content: "MOVE NAME"; color: #81909a; }
 .node-title:focus { border-color: var(--node-accent); }
-.node-notes {
-  width: 100%;
-  min-height: 42px;
+
+/* Big uppercase LOCK / UNLOCK toggle */
+.node-lock-big {
   margin-top: 6px;
-  padding: 6px;
-  resize: vertical;
-  color: #c1cbd1;
-  background: #182026;
-  border: 1px solid #37444d;
-  font: 10px/1.35 "SFMono-Regular", Consolas, monospace;
-  user-select: text;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 4px;
+  border: 1px solid var(--node-accent);
+  background: color-mix(in srgb, var(--node-accent), #141b20 76%);
+  color: #f4f7f9;
+  font: 800 11px/1 "SFMono-Regular", Consolas, monospace;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
 }
-.node-notes::placeholder { color: #77868f; }
-.node-footer { display: flex; gap: 5px; margin-top: 5px; }
-.node-footer .node-mini-button { font-size: 8px; }
-.node-footer .delete-node { color: #df9297; }
+.move-node.is-locked .node-lock-big {
+  border-color: #5c6770;
+  background: #151b20;
+  color: #9ba8b1;
+}
+body:not(.creator-mode) .node-lock-big {
+  cursor: default;
+  pointer-events: none;
+}
+
+.node-creator-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+body:not(.creator-mode) .node-creator-actions { display: none; }
+.delete-node { color: #df9297; }
+
 .node-resize-handle {
   position: absolute;
   right: 2px;
   bottom: 2px;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   cursor: nwse-resize;
   display: grid;
   place-items: center;
   color: var(--node-accent);
-  font: 10px/1 "SFMono-Regular", Consolas, monospace;
+  font: 9px/1 "SFMono-Regular", Consolas, monospace;
   background: #151c22;
   border: 1px solid #43515a;
 }
+body:not(.creator-mode) .node-resize-handle { display: none; }
+
 .connect-hint {
   position: fixed;
   z-index: 30;
@@ -404,8 +453,9 @@ h1 {
   transition: opacity .2s ease, transform .2s ease;
 }
 .notice.visible { opacity: 1; transform: translate(-50%, 0); }
+
 @media (max-width: 700px) {
-  .masthead-inner { min-height: 111px; padding: 17px 17px 13px; }
+  .masthead-inner { min-height: 105px; padding: 16px 15px 12px; }
   .eyebrow { font-size: 8px; }
   .days-left { font-size: 9px; letter-spacing: .08em; }
   .header-mark { font-size: 7px; }
@@ -416,10 +466,10 @@ h1 {
   .button { padding: 0 9px; font-size: 10px; }
   .toolbar-spacer { flex-basis: 100%; height: 0; }
   .workspace { padding: 13px 10px 26px; gap: 11px; }
-  .tier-heading { min-height: 64px; padding: 10px 11px; gap: 10px; }
+  .tier-heading { min-height: 60px; padding: 10px 11px; gap: 10px; }
   .tier-index { font-size: 21px; }
   .tier-kicker { font-size: 8px; }
   .tier-heading h2 { font-size: 12px; }
   .tier-status { font-size: 7px; }
-  .move-node { width: 148px; }
-} 
+  .move-node { width: 124px; }
+}
