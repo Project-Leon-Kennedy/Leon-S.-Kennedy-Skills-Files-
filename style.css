@@ -372,18 +372,6 @@ body:not(.editor-mode) .drag-grip { display: none; }
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: filter .25s ease, opacity .25s ease;
-}
-/* Silhouette filter when LOCKED: keep white areas light and crush non-white details dark */
-.move-node.is-locked .portrait-wrap.has-image {
-  background: #ffffff;
-  border-style: solid;
-  border-color: #6d7880;
-}
-.move-node.is-locked .portrait-wrap img {
-  filter: grayscale(1) contrast(2.5) brightness(0.35);
-  mix-blend-mode: multiply;
-  opacity: 1;
 }
 .portrait-empty {
   position: absolute;
@@ -398,11 +386,11 @@ body:not(.editor-mode) .drag-grip { display: none; }
 .portrait-empty strong { font-size: 20px; font-weight: 400; color: #63727b; }
 .portrait-wrap.has-image .portrait-empty { display: none; }
 .node-image-input { display: none; }
-.node-image-actions { display: flex; gap: 4px; margin-bottom: 6px; }
+.node-image-actions { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 6px; }
 body:not(.editor-mode) .node-image-actions { display: none; }
 
 .node-mini-button {
-  flex: 1;
+  flex: 1 1 46%;
   padding: 4px 3px;
   border: 1px solid #43515a;
   color: #aebbc3;
