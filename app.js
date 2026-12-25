@@ -15,7 +15,6 @@ const MIN_NODE_HEIGHT = 150;
 const MAX_NODE_HEIGHT = 480;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-// Always starts in VIEWER mode unless the user unlocks Editor Mode with the password.
 let isEditorMode = false;
 document.body.classList.toggle("editor-mode", isEditorMode);
 
@@ -128,6 +127,7 @@ function normalizeState(value) {
       height: clamp(finiteNumber(raw.height, DEFAULT_NODE_HEIGHT), MIN_NODE_HEIGHT, MAX_NODE_HEIGHT),
       title: safeString(raw.title, 120),
       image: safeImage(raw.image),
+      lockedImage: safeImage(raw.lockedImage),
       locked: Boolean(raw.locked)
     });
   }
@@ -344,6 +344,53 @@ function renderConnections(tier, stage, nodes) {
   }
 }
 
+function attachImageUploader(card, node, field, label, buttonClass) {
+  const fileInput = document.createElement("input");
+  fileInput.className = "node-image-input";
+  fileInput.type = "file";
+  fileInput.accept = "image/png,image/jpeg,image/gif,image/webp";
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+      showNotice("Choose a PNG, JPG, GIF, or WebP image.");
+      fileInput.value = "";
+      return;
+    }
+    if (file.size > 2_500_000) {
+      showNotice("Choose an image smaller than 2.5 MB.");
+      fileInput.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      node[field] = safeImage(reader.result);
+      saveState();
+      render();
+    });
+    reader.readAsDataURL(file);
+  });
+  card.append(fileInput);
+
+  const btn = makeButton(label, buttonClass);
+  btn.addEventListener("click", () => fileInput.click());
+  return btn;
+}
+
+function promptImageUrl(node, field, promptLabel) {
+  const current = node[field] || "";
+  const url = window.prompt(promptLabel, current.startsWith("data:") ? "" : current);
+  if (url === null) return;
+  const trimmed = url.trim();
+  if (trimmed && !/^(https?:\/\/|\/|\.\/|\.\.\/)/i.test(trimmed)) {
+    showNotice("Use an http(s) URL or a relative image path.");
+    return;
+  }
+  node[field] = safeImage(trimmed);
+  saveState();
+  render();
+}
+
 function createNodeElement(node) {
   const card = document.createElement("article");
   card.className = "move-node";
@@ -360,12 +407,13 @@ function createNodeElement(node) {
   topline.innerHTML = `<span class="node-serial">SKILL // ${String(state.nodes.indexOf(node) + 1).padStart(2, "0")}</span><span class="drag-grip" aria-hidden="true">⠿</span>`;
   card.append(topline);
 
+  const activeSrc = node.locked ? (node.lockedImage || node.image) : node.image;
   const portrait = document.createElement("div");
-  portrait.className = `portrait-wrap${node.image ? " has-image" : ""}`;
+  portrait.className = `portrait-wrap${activeSrc ? " has-image" : ""}`;
   const image = document.createElement("img");
   image.alt = node.title ? `${node.title} image` : "Move image";
-  image.hidden = !node.image;
-  if (node.image) image.src = node.image;
+  image.hidden = !activeSrc;
+  if (activeSrc) image.src = activeSrc;
   image.addEventListener("error", () => {
     image.hidden = true;
     portrait.classList.remove("has-image");
@@ -377,51 +425,17 @@ function createNodeElement(node) {
   card.append(portrait);
 
   if (isEditorMode) {
-    const fileInput = document.createElement("input");
-    fileInput.className = "node-image-input";
-    fileInput.type = "file";
-    fileInput.accept = "image/png,image/jpeg,image/gif,image/webp";
-    fileInput.addEventListener("change", () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
-        showNotice("Choose a PNG, JPG, GIF, or WebP image.");
-        fileInput.value = "";
-        return;
-      }
-      if (file.size > 2_500_000) {
-        showNotice("Choose an image smaller than 2.5 MB.");
-        fileInput.value = "";
-        return;
-      }
-      const reader = new FileReader();
-      reader.addEventListener("load", () => {
-        node.image = safeImage(reader.result);
-        saveState();
-        render();
-      });
-      reader.readAsDataURL(file);
-    });
-    card.append(fileInput);
-
     const imageActions = document.createElement("div");
     imageActions.className = "node-image-actions";
-    const uploadButton = makeButton("Upload", "node-mini-button");
-    uploadButton.addEventListener("click", () => fileInput.click());
-    const urlButton = makeButton("URL", "node-mini-button");
-    urlButton.addEventListener("click", () => {
-      const url = window.prompt("Enter an image URL or relative path:", node.image.startsWith("data:") ? "" : node.image);
-      if (url === null) return;
-      const trimmed = url.trim();
-      if (trimmed && !/^(https?:\/\/|\/|\.\/|\.\.\/)/i.test(trimmed)) {
-        showNotice("Use an http(s) URL or a relative image path.");
-        return;
-      }
-      node.image = safeImage(trimmed);
-      saveState();
-      render();
-    });
-    imageActions.append(uploadButton, urlButton);
+    const uploadUnlocked = attachImageUploader(card, node, "image", "Upload", "node-mini-button");
+    const urlUnlocked = makeButton("URL", "node-mini-button");
+    urlUnlocked.addEventListener("click", () => promptImageUrl(node, "image", "Unlocked image URL:"));
+
+    const uploadLocked = attachImageUploader(card, node, "lockedImage", "Lock Img", "node-mini-button");
+    const urlLocked = makeButton("Lock URL", "node-mini-button");
+    urlLocked.addEventListener("click", () => promptImageUrl(node, "lockedImage", "Locked image URL:"));
+
+    imageActions.append(uploadUnlocked, urlUnlocked, uploadLocked, urlLocked);
     card.append(imageActions);
   }
 
@@ -591,7 +605,6 @@ function updateConnectHint() {
   document.body.append(hint);
 }
 
-// Editor / Viewer toggle with password
 modeToggle.addEventListener("click", () => {
   if (isEditorMode) {
     isEditorMode = false;
@@ -626,6 +639,7 @@ document.querySelector("#add-node").addEventListener("click", () => {
     height: DEFAULT_NODE_HEIGHT,
     title: "",
     image: "",
+    lockedImage: "",
     locked: false
   };
   state.nodes.push(node);
