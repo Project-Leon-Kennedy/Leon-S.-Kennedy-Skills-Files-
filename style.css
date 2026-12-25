@@ -374,10 +374,16 @@ body:not(.editor-mode) .drag-grip { display: none; }
   display: block;
   transition: filter .25s ease, opacity .25s ease;
 }
-/* Silhouette filter when LOCKED */
+/* Silhouette filter when LOCKED: keep white areas light and crush non-white details dark */
+.move-node.is-locked .portrait-wrap.has-image {
+  background: #ffffff;
+  border-style: solid;
+  border-color: #6d7880;
+}
 .move-node.is-locked .portrait-wrap img {
-  filter: brightness(0.06) contrast(1.45) grayscale(1);
-  opacity: .92;
+  filter: grayscale(1) contrast(2.5) brightness(0.35);
+  mix-blend-mode: multiply;
+  opacity: 1;
 }
 .portrait-empty {
   position: absolute;
